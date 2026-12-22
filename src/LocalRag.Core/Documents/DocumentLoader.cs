@@ -79,7 +79,7 @@ public static class DocumentLoader
         var inCodeBlock = false;
         foreach (var line in text.Split('\n'))
         {
-            if (line.TrimStart().StartsWith("```") || line.TrimStart().StartsWith("~~~"))
+            if (MarkdownLines.IsFence(line))
             {
                 inCodeBlock = !inCodeBlock;
             }

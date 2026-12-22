@@ -1,10 +1,12 @@
 using LocalRag.Core;
+using LocalRag.Core.Chunking;
 using LocalRag.Core.Documents;
 using LocalRag.Core.Ollama;
 
 // Commands:
 //   dotnet run --project src/LocalRag.Eval -- smoke        Step 1: needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- load [dir]   Step 2: shows how each document is loaded. No Ollama needed.
+//   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
 // The quality measurements from Step 10 will be added to this program later.
 
 if (args.Length > 0 && args[0] == "load")
@@ -23,9 +25,33 @@ if (args.Length > 0 && args[0] == "load")
     return;
 }
 
+if (args.Length > 0 && args[0] == "chunks")
+{
+    var directory = args.Length > 1 ? args[1] : "documents";
+    var chunker = new Chunker();
+    var total = 0;
+    foreach (var document in DocumentLoader.LoadDirectory(directory, message => Console.WriteLine(message)))
+    {
+        var chunks = chunker.Chunk(document);
+        total += chunks.Count;
+        Console.WriteLine($"=== {document.Path}: {document.Text.Length} characters -> {chunks.Count} chunks");
+        foreach (var chunk in chunks)
+        {
+            var preview = chunk.Text.ReplaceLineEndings(" ");
+            if (preview.Length > 70)
+            {
+                preview = preview[..70] + "...";
+            }
+            Console.WriteLine($"  [{chunk.Index}] {chunk.Text.Length,4} chars | {chunk.HeadingPath} | {preview}");
+        }
+    }
+    Console.WriteLine($"Total: {total} chunks.");
+    return;
+}
+
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir]");
     return;
 }
 

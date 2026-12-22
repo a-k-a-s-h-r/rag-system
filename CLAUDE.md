@@ -37,6 +37,7 @@ These choices are suggestions, not final. Before each step I will be shown 2 or 
 | Step 0 setup | Verify the existing scaffold only (build, tests, curl to Ollama); no throwaway C# smoke test | Smallest step; the C# Ollama client is Step 1 |
 | Step 1 Ollama client | Hand-written `HttpClient` + `System.Text.Json`. `IChatModel` has both `AskAsync` (whole reply, `stream: false`) and `StreamAsync` (piece by piece) | Shows the real HTTP; Step 9 needs streaming; tests and Step 10 are simpler with a whole reply |
 | Step 2 Document loading | `.docx` read by hand (zip plus XML, no package). Loader returns `LoadedDocument(Path, Title, Text)`; title is the first `#` heading, else the file name. `.txt` is one section; unsupported types are skipped with a log line | No dependency, shows what a `.docx` is; later steps need the path, title and text together |
+| Step 3 Chunking | Hand-written chunker measured in characters (max 1200, overlap 150). A heading with no text of its own gets no chunk, its name stays in the path of the chunks below it. A paragraph over the limit is split at sentence ends, then at word boundaries. Small sections stay as their own chunk and are never merged across headings. Sample documents are lengthened so splitting and overlap are really used | Simple, easy to test, matches the plan; keeps heading paths correct; exercises the chunker on real data |
 
 ## How it works
 
