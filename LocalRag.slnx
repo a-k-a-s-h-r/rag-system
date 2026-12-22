@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LocalRag.Api/LocalRag.Api.csproj" />
+    <Project Path="src/LocalRag.Core/LocalRag.Core.csproj" />
+    <Project Path="src/LocalRag.Eval/LocalRag.Eval.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LocalRag.Tests/LocalRag.Tests.csproj" />
+  </Folder>
+</Solution>

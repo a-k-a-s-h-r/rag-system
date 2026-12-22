@@ -1,0 +1,156 @@
+# LocalRag: project context
+
+## What we are building
+
+A RAG (Retrieval-Augmented Generation) system in C# and .NET 10. The user asks a question, the app finds the most relevant parts of their documents, and an AI model on their own computer answers using only those parts, with citations.
+
+It is a portfolio project for GitHub and job interviews. I am a .NET full stack developer, new to RAG, and I want to understand every part.
+
+## How to work with me
+
+- Build one step at a time, in the order below. Do not start the next step until I say so.
+- Before each step, explain in plain, easy English what we are building and why, with a real-world example.
+- Keep each step small enough to read in one sitting.
+- After each step, run the build and tests, show me how to try it myself, then ask me 2 or 3 interview-style questions about it.
+- Before each step, show me 2 or 3 current options for that step with trade-offs, recommend one, and let me choose. Wait for my choice before writing code. Check the options against what is current (for example package versions), not only what you remember.
+- After I choose, record the choice in the "Decisions already made" table before building. If it changes an earlier choice, update that row and say so.
+- When there is a real design choice inside a step, tell me the options and trade-offs before writing code.
+- Spell out every abbreviation in brackets the first time, for example BM25 (Best Matching 25).
+- Do not use em dashes in any text, comments or documentation.
+- Tell me when something is untested or when I am wrong.
+
+## Decisions already made
+
+These choices are suggestions, not final. Before each step I will be shown 2 or 3 options and will confirm or change the choice. This table is updated after every decision.
+
+| Topic | Choice | Reason |
+|---|---|---|
+| Stack | C#, .NET 10, ASP.NET Core minimal API (Application Programming Interface) | My main skills |
+| AI models | Ollama, running locally | Free and private |
+| Chat model | `llama3.2:3b` | Small enough for a normal laptop; can be changed in settings |
+| Embedding model | `nomic-embed-text` | Small, runs on a CPU (Central Processing Unit) |
+| Libraries | Steps 0 to 10: none for the RAG parts (chunking, search and the rest are written by hand); xUnit for tests. Step 11: replace the hand-written parts with Microsoft.Extensions.AI, DataIngestion and VectorData and compare | Writing them by hand first is how I learn them; the library version then shows what the libraries save and what they hide |
+| Storage | One JSON (JavaScript Object Notation) file, loaded into memory | Simple; put it behind a class so a database can replace it |
+| Search | Hybrid: vector plus keyword | Vector search finds meaning, keyword search finds exact terms such as error codes |
+| File types | `.md`, `.txt`, `.docx` | PDF (Portable Document Format) needs a library, so it comes later |
+| Sample data | Handbook of a made-up company | I will swap in my own files later |
+
+## How it works
+
+Indexing, when documents change:
+
+    file -> plain text -> chunks -> embeddings -> saved index
+
+Asking, for every question:
+
+    question -> embedding -> vector search  \
+    question -> words     -> keyword search -> merge -> top 5 chunks -> prompt -> chat model -> answer with [1] [2]
+
+## Project layout
+
+    LocalRag.slnx
+    documents/              files to search
+    data/                   the generated index (in .gitignore)
+    eval/questions.json     test questions with known answers
+    src/LocalRag.Core/      loading, chunking, search, storage, prompts, Ollama client
+    src/LocalRag.Api/       web API and the question page
+    src/LocalRag.Eval/      console app that measures quality
+    src/LocalRag.Libs/      added in Step 11: the same system built on Microsoft libraries
+    tests/LocalRag.Tests/   xUnit tests
+
+## Build steps
+
+### Step 0: Setup
+- Check the .NET 10 SDK (Software Development Kit) and Ollama are installed.
+- Run `ollama pull llama3.2:3b` and `ollama pull nomic-embed-text`.
+- Create the solution, projects, `.gitignore` and first commit.
+- Done when: the solution builds and Ollama answers a test request.
+
+### Step 1: Talk to Ollama
+- Write a small client using `HttpClient`, behind two interfaces: `IEmbeddingModel` and `IChatModel`.
+- Done when: a console test prints a vector and a chat reply.
+- I should learn: what an embedding is, and why similar sentences get similar vectors.
+
+### Step 2: Load documents
+- Read `.md` and `.txt`. Read `.docx` by opening it as a zip and reading `word/document.xml`.
+- Create 5 short sample documents: remote work, expenses, incident response, API guide, product questions.
+- Done when: every sample file becomes plain text with its headings kept.
+
+### Step 3: Chunking
+- Split at headings first, then pack whole paragraphs up to about 1200 characters, with about 150 characters of overlap inside a section.
+- Store the document title and heading path with each chunk, and include them in the text that is searched.
+- Ignore `#` inside code blocks, since it is not a heading there.
+- I should learn: why chunk size matters and what overlap protects against.
+
+### Step 4: Vector search
+- Normalize vectors to length 1, then compare with a dot product, which then equals cosine similarity.
+- Compare against every chunk. This is exact and fast enough at this size.
+- I should learn: when a vector database becomes worth it.
+
+### Step 5: Keyword search
+- Write BM25 by hand (k1 = 1.2, b = 0.75) with a simple tokenizer and stop words.
+- Done when: searching for an error code finds the right chunk first.
+
+### Step 6: Hybrid search
+- Merge both lists with RRF (Reciprocal Rank Fusion): add `1 / (60 + rank)` for each list a chunk appears in.
+- Take the top 20 from each method and keep the best 5.
+- I should learn: why the raw scores of the two methods cannot simply be added.
+
+### Step 7: Save and update the index
+- Save to a temporary file, then swap it in, so a crash cannot damage the index.
+- Use a file hash to skip unchanged files and remove deleted ones.
+- Rebuild everything if the embedding model, prefix or chunk settings change.
+- Use a read-only snapshot, so a search is never affected by indexing in the background.
+
+### Step 8: Answer with citations
+- Number the chunks in the prompt. Tell the model to use only those sources, cite them like [1], and say a fixed sentence when the answer is not there.
+- Treat document text as data, not instructions, to reduce prompt injection (hidden commands inside a document).
+- After the answer, check that every cited number really exists.
+
+### Step 9: Web API and page
+- Endpoints: `GET /api/status`, `GET /api/search`, `POST /api/ask`, `POST /api/documents`, `POST /api/ingest`.
+- Stream the answer with SSE (Server-Sent Events).
+- Build one simple HTML page that shows the answer, its sources, and each source's vector and keyword rank.
+- Check upload names, types and sizes. Show document and model text as plain text, never as HTML.
+- Show a helpful message when Ollama is off or a model is missing.
+
+### Step 10: Measure quality
+- Write about 15 questions, including 3 or 4 that the documents cannot answer.
+- Give each answerable question a piece of evidence text that the right chunk must contain.
+- Compare vector, keyword and hybrid search using hit rate at 5 (was the right chunk in the top 5?) and MRR (Mean Reciprocal Rank: how near the top was it?).
+- Also check that it refuses the questions it cannot answer.
+- Only put numbers in the README that came from a real run.
+
+### Step 11: Replace the hand-built parts with Microsoft libraries, and compare
+- Keep the hand-built version working. Build the library version beside it (a separate project or a switch in settings), so both can run on the same documents and questions.
+- Replace these parts, one at a time:
+  - Ollama client and the two interfaces: Microsoft.Extensions.AI (`IEmbeddingGenerator`, `IChatClient`).
+  - Loading and chunking: Microsoft.Extensions.DataIngestion.
+  - Storage and vector search: Microsoft.Extensions.VectorData (a vector store abstraction, with an in-memory or other connector).
+- Check the current package names, versions and whether each is still in preview before starting. Show me the options first, as in every step. Do not guess APIs (Application Programming Interfaces) from memory; read the docs or the package.
+- Keep what the libraries do not cover (BM25 keyword search, RRF merging, citation checks) unless a library really provides it. Say clearly what stayed hand-built and why.
+- Compare the two versions with the Step 10 eval: hit rate at 5, MRR, refusal on unanswerable questions, indexing time, answer time, and lines of code. Run both on the same data.
+- Also compare in words: what was easier, what was hidden, what I could no longer control (for example chunk boundaries, prefixes, scoring), and when I would pick each in a real job.
+- Only put numbers in the README that came from a real run.
+- I should learn: what an abstraction buys and costs, and why the by-hand version made the library version easy to judge.
+
+### Step 12: Portfolio polish
+- README with a diagram, screenshot, setup steps, real results (including the hand-built versus library comparison), design decisions and limitations.
+- GitHub Actions to build and run tests on every push.
+
+### Later ideas
+PDF support, follow-up questions with chat history, a reranker, PostgreSQL with pgvector, an AWS (Amazon Web Services) Bedrock version.
+
+## Technical notes
+
+- Ollama runs at `http://localhost:11434`.
+- Embeddings: `POST /api/embed` with `model` and `input` (a string or a list). The reply has `embeddings`, a list of vectors.
+- Chat: `POST /api/chat` with `model`, `messages`, `stream` and `options`. When streaming, each line is one JSON object with `message.content`, and the last has `done: true`.
+- Set `options.num_ctx` to 8192 so the prompt fits, and `temperature` to 0 for steadier answers.
+- `nomic-embed-text` needs a prefix: `search_document: ` before each chunk and `search_query: ` before each question. Ollama does not add them, and search quality drops without them.
+- Use a long `HttpClient` timeout. A first answer on a CPU can take minutes.
+- Unit tests must not need Ollama. Use fake versions of the two interfaces.
+
+## Start here
+
+Read this file, tell me in a few sentences what we are building, then show me 2 or 3 options for Step 0 with a recommendation, and wait for my choice.
