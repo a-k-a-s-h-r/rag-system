@@ -34,6 +34,7 @@ These choices are suggestions, not final. Before each step I will be shown 2 or 
 | Search | Hybrid: vector plus keyword | Vector search finds meaning, keyword search finds exact terms such as error codes |
 | File types | `.md`, `.txt`, `.docx` | PDF (Portable Document Format) needs a library, so it comes later |
 | Sample data | Handbook of a made-up company | I will swap in my own files later |
+| Step 0 setup | Verify the existing scaffold only (build, tests, curl to Ollama); no throwaway C# smoke test | Smallest step; the C# Ollama client is Step 1 |
 
 ## How it works
 
