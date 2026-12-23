@@ -10,6 +10,7 @@ using LocalRag.Core.Ollama;
 //   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- search "question" [topK]   Step 4: vector search. Needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- keyword "question" [topK]  Step 5: BM25 keyword search. No Ollama needed.
+//   dotnet run --project src/LocalRag.Eval -- hybrid "question" [topK]   Step 6: vector, keyword and hybrid side by side. Needs Ollama running.
 // The quality measurements from Step 10 will be added to this program later.
 
 if (args.Length > 0 && args[0] == "load")
@@ -82,6 +83,66 @@ if (args.Length > 1 && args[0] == "keyword")
     return;
 }
 
+if (args.Length > 1 && args[0] == "hybrid")
+{
+    var hybridQuestion = args[1];
+    var hybridTopK = args.Length > 2 ? int.Parse(args[2]) : 5;
+    var hybridOptions = new OllamaOptions();
+    using var hybridHttp = hybridOptions.CreateHttpClient();
+    var hybridEmbedder = new OllamaEmbeddingModel(hybridHttp, hybridOptions);
+
+    static string Describe(Chunk chunk)
+    {
+        var preview = chunk.Text.ReplaceLineEndings(" ");
+        if (preview.Length > 60)
+        {
+            preview = preview[..60] + "...";
+        }
+        return $"{chunk.DocumentPath}  |  {chunk.HeadingPath}  |  {preview}";
+    }
+
+    try
+    {
+        var hybridChunks = DocumentLoader.LoadDirectory("documents").SelectMany(new Chunker().Chunk).ToList();
+        var vectorIndex = await VectorIndex.BuildAsync(hybridChunks, hybridEmbedder);
+        var keywordIndex = new Bm25Index(hybridChunks);
+        var searcher = new HybridSearcher(vectorIndex, keywordIndex);
+
+        Console.WriteLine($"Question: {hybridQuestion}");
+
+        Console.WriteLine("Vector search (meaning):");
+        foreach (var hit in await vectorIndex.SearchAsync(hybridQuestion, hybridTopK))
+        {
+            Console.WriteLine($"  #{hit.Rank}  {hit.Score:F3}  {Describe(hit.Chunk)}");
+        }
+
+        Console.WriteLine("Keyword search (exact words):");
+        var keywordHits = keywordIndex.Search(hybridQuestion, hybridTopK);
+        if (keywordHits.Count == 0)
+        {
+            Console.WriteLine("  No chunk contains any of these words.");
+        }
+        foreach (var hit in keywordHits)
+        {
+            Console.WriteLine($"  #{hit.Rank}  {hit.Score:F3}  {Describe(hit.Chunk)}");
+        }
+
+        Console.WriteLine("Hybrid (RRF, vector rank and keyword rank shown as v and k):");
+        foreach (var hit in await searcher.SearchAsync(hybridQuestion, hybridTopK))
+        {
+            var v = hit.VectorRank?.ToString() ?? "-";
+            var k = hit.KeywordRank?.ToString() ?? "-";
+            Console.WriteLine($"  #{hit.Rank}  {hit.Score:F4}  v={v} k={k}  {Describe(hit.Chunk)}");
+        }
+    }
+    catch (OllamaException ex)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args.Length > 1 && args[0] == "search")
 {
     var question = args[1];
@@ -122,7 +183,7 @@ if (args.Length > 1 && args[0] == "search")
 
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | hybrid <question> [topK]");
     return;
 }
 
