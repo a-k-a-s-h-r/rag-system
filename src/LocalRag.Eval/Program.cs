@@ -13,7 +13,7 @@ const string IndexFilePath = "data/index.json";
 //   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- search "question" [topK]   Step 4: vector search. Needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- keyword "question" [topK]  Step 5: BM25 keyword search. No Ollama needed.
-//   dotnet run --project src/LocalRag.Eval -- index               Step 7: loads the saved index, or builds and saves it. Needs Ollama only when it must build.
+//   dotnet run --project src/LocalRag.Eval -- index               Step 7: loads the saved index, updates only the changed documents, or builds it. Needs Ollama only when it must embed.
 //   dotnet run --project src/LocalRag.Eval -- hybrid "question" [topK]   Step 6: vector, keyword and hybrid side by side. Needs Ollama running.
 // The quality measurements from Step 10 will be added to this program later.
 
@@ -66,8 +66,8 @@ if (args.Length > 0 && args[0] == "index")
     try
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var opened = await OpenIndexAsync(indexEmbedder, indexOptions);
-        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {opened.Chunks.Count} chunks in {watch.Elapsed.TotalSeconds:F2} s ({opened.Reason}).");
+        var refreshed = await RefreshSnapshotAsync(indexEmbedder, indexOptions);
+        Console.WriteLine($"Index {refreshed.Source.ToString().ToLowerInvariant()}: {refreshed.Snapshot.Chunks.Count} chunks in {watch.Elapsed.TotalSeconds:F2} s ({refreshed.Reason}).");
         Console.WriteLine($"File: {IndexFilePath}");
     }
     catch (OllamaException ex)
@@ -128,11 +128,12 @@ if (args.Length > 1 && args[0] == "hybrid")
 
     try
     {
-        var opened = await OpenIndexAsync(hybridEmbedder, hybridOptions);
-        var vectorIndex = opened.Index;
-        var keywordIndex = new Bm25Index(opened.Chunks); // not saved: counting words takes milliseconds
-        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {opened.Chunks.Count} chunks ({opened.Reason}).");
-        var searcher = new HybridSearcher(vectorIndex, keywordIndex);
+        var refreshed = await RefreshSnapshotAsync(hybridEmbedder, hybridOptions);
+        var snapshot = refreshed.Snapshot; // one snapshot for the whole question
+        var vectorIndex = snapshot.Vector;
+        var keywordIndex = snapshot.Keyword;
+        var searcher = snapshot.Searcher;
+        Console.WriteLine($"Index {refreshed.Source.ToString().ToLowerInvariant()}: {snapshot.Chunks.Count} chunks ({refreshed.Reason}).");
 
         Console.WriteLine($"Question: {hybridQuestion}");
 
@@ -180,9 +181,9 @@ if (args.Length > 1 && args[0] == "search")
     try
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var opened = await OpenIndexAsync(searchEmbedder, searchOptions);
-        var index = opened.Index;
-        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {index.Count} chunks in {watch.Elapsed.TotalSeconds:F1} s ({opened.Reason}).");
+        var refreshed = await RefreshSnapshotAsync(searchEmbedder, searchOptions);
+        var index = refreshed.Snapshot.Vector;
+        Console.WriteLine($"Index {refreshed.Source.ToString().ToLowerInvariant()}: {index.Count} chunks in {watch.Elapsed.TotalSeconds:F1} s ({refreshed.Reason}).");
 
         watch.Restart();
         var hits = await index.SearchAsync(question, topK);
@@ -242,7 +243,7 @@ catch (OllamaException ex)
 
 // ---- helpers ----
 
-static async Task<OpenedIndex> OpenIndexAsync(OllamaEmbeddingModel embedder, OllamaOptions options)
+static async Task<RefreshResult> RefreshSnapshotAsync(OllamaEmbeddingModel embedder, OllamaOptions options)
 {
     var chunkerOptions = new ChunkerOptions();
     var builder = new IndexBuilder(
@@ -250,5 +251,5 @@ static async Task<OpenedIndex> OpenIndexAsync(OllamaEmbeddingModel embedder, Oll
         IndexSettings.From(options, chunkerOptions),
         new IndexStore(IndexFilePath),
         new Chunker(chunkerOptions));
-    return await builder.OpenAsync("documents", Console.WriteLine);
+    return await new SnapshotHolder(builder, "documents").RefreshAsync(Console.WriteLine);
 }

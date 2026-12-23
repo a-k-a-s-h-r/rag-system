@@ -267,7 +267,7 @@ public class IndexStorageTests
     }
 
     [Fact]
-    public async Task A_changed_document_rebuilds_the_index()
+    public async Task A_changed_document_updates_the_index()
     {
         using var folder = FolderWithDocuments();
         await MakeBuilder(new KeywordEmbeddingModel("hotel", "flight"), folder).OpenAsync(folder.File("documents"));
@@ -276,13 +276,13 @@ public class IndexStorageTests
         var model = new KeywordEmbeddingModel("hotel", "flight");
         var opened = await MakeBuilder(model, folder).OpenAsync(folder.File("documents"));
 
-        Assert.Equal(IndexSource.Rebuilt, opened.Source);
-        Assert.Equal("documents changed", opened.Reason);
+        Assert.Equal(IndexSource.Updated, opened.Source);
+        Assert.Equal("1 changed; 1 unchanged and reused", opened.Reason);
         Assert.Contains(opened.Chunks, c => c.Text.Contains("200 euros"));
     }
 
     [Fact]
-    public async Task An_added_or_deleted_document_rebuilds_the_index()
+    public async Task An_added_or_deleted_document_updates_the_index()
     {
         using var folder = FolderWithDocuments();
         await MakeBuilder(new KeywordEmbeddingModel("hotel"), folder).OpenAsync(folder.File("documents"));
@@ -293,9 +293,11 @@ public class IndexStorageTests
         File.Delete(folder.File("documents/flights.md"));
         var deleted = await MakeBuilder(new KeywordEmbeddingModel("hotel"), folder).OpenAsync(folder.File("documents"));
 
-        Assert.Equal(IndexSource.Rebuilt, added.Source);
+        Assert.Equal(IndexSource.Updated, added.Source);
+        Assert.Equal("1 added; 2 unchanged and reused", added.Reason);
         Assert.Contains(added.Chunks, c => c.DocumentPath == "new.md");
-        Assert.Equal(IndexSource.Rebuilt, deleted.Source);
+        Assert.Equal(IndexSource.Updated, deleted.Source);
+        Assert.Equal("2 removed; 1 unchanged and reused", deleted.Reason);
         Assert.DoesNotContain(deleted.Chunks, c => c.DocumentPath is "new.md" or "flights.md");
     }
 
