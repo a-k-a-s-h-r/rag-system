@@ -1,12 +1,14 @@
 using LocalRag.Core;
 using LocalRag.Core.Chunking;
 using LocalRag.Core.Documents;
+using LocalRag.Core.Search;
 using LocalRag.Core.Ollama;
 
 // Commands:
 //   dotnet run --project src/LocalRag.Eval -- smoke        Step 1: needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- load [dir]   Step 2: shows how each document is loaded. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
+//   dotnet run --project src/LocalRag.Eval -- search "question" [topK]   Step 4: vector search. Needs Ollama running.
 // The quality measurements from Step 10 will be added to this program later.
 
 if (args.Length > 0 && args[0] == "load")
@@ -49,9 +51,47 @@ if (args.Length > 0 && args[0] == "chunks")
     return;
 }
 
+if (args.Length > 1 && args[0] == "search")
+{
+    var question = args[1];
+    var topK = args.Length > 2 ? int.Parse(args[2]) : 5;
+    var searchOptions = new OllamaOptions();
+    using var searchHttp = searchOptions.CreateHttpClient();
+    var searchEmbedder = new OllamaEmbeddingModel(searchHttp, searchOptions);
+
+    try
+    {
+        var chunker = new Chunker();
+        var allChunks = DocumentLoader.LoadDirectory("documents").SelectMany(chunker.Chunk).ToList();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var index = await VectorIndex.BuildAsync(allChunks, searchEmbedder);
+        Console.WriteLine($"Embedded {index.Count} chunks in {watch.Elapsed.TotalSeconds:F1} s.");
+
+        watch.Restart();
+        var hits = await index.SearchAsync(question, topK);
+        Console.WriteLine($"Question: {question}  ({watch.ElapsedMilliseconds} ms, includes embedding the question)");
+        foreach (var hit in hits)
+        {
+            var preview = hit.Chunk.Text.ReplaceLineEndings(" ");
+            if (preview.Length > 80)
+            {
+                preview = preview[..80] + "...";
+            }
+            Console.WriteLine($"  #{hit.Rank}  {hit.Score:F3}  {hit.Chunk.DocumentPath}  |  {hit.Chunk.HeadingPath}  |  {preview}");
+        }
+    }
+    catch (OllamaException ex)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK]");
     return;
 }
 
