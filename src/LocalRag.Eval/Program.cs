@@ -9,6 +9,7 @@ using LocalRag.Core.Ollama;
 //   dotnet run --project src/LocalRag.Eval -- load [dir]   Step 2: shows how each document is loaded. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- search "question" [topK]   Step 4: vector search. Needs Ollama running.
+//   dotnet run --project src/LocalRag.Eval -- keyword "question" [topK]  Step 5: BM25 keyword search. No Ollama needed.
 // The quality measurements from Step 10 will be added to this program later.
 
 if (args.Length > 0 && args[0] == "load")
@@ -48,6 +49,36 @@ if (args.Length > 0 && args[0] == "chunks")
         }
     }
     Console.WriteLine($"Total: {total} chunks.");
+    return;
+}
+
+if (args.Length > 1 && args[0] == "keyword")
+{
+    var keywordQuestion = args[1];
+    var keywordTopK = args.Length > 2 ? int.Parse(args[2]) : 5;
+    var keywordChunker = new Chunker();
+    var keywordChunks = DocumentLoader.LoadDirectory("documents").SelectMany(keywordChunker.Chunk).ToList();
+
+    var keywordWatch = System.Diagnostics.Stopwatch.StartNew();
+    var keywordIndex = new Bm25Index(keywordChunks);
+    Console.WriteLine($"Counted words in {keywordIndex.Count} chunks in {keywordWatch.ElapsedMilliseconds} ms.");
+
+    keywordWatch.Restart();
+    var keywordHits = keywordIndex.Search(keywordQuestion, keywordTopK);
+    Console.WriteLine($"Question: {keywordQuestion}  ({keywordWatch.Elapsed.TotalMilliseconds:F2} ms)  words: {string.Join(", ", Tokenizer.Tokenize(keywordQuestion))}");
+    if (keywordHits.Count == 0)
+    {
+        Console.WriteLine("  No chunk contains any of these words.");
+    }
+    foreach (var hit in keywordHits)
+    {
+        var preview = hit.Chunk.Text.ReplaceLineEndings(" ");
+        if (preview.Length > 80)
+        {
+            preview = preview[..80] + "...";
+        }
+        Console.WriteLine($"  #{hit.Rank}  {hit.Score:F3}  {hit.Chunk.DocumentPath}  |  {hit.Chunk.HeadingPath}  |  {preview}");
+    }
     return;
 }
 
@@ -91,7 +122,7 @@ if (args.Length > 1 && args[0] == "search")
 
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK]");
     return;
 }
 
