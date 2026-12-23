@@ -3,6 +3,9 @@ using LocalRag.Core.Chunking;
 using LocalRag.Core.Documents;
 using LocalRag.Core.Search;
 using LocalRag.Core.Ollama;
+using LocalRag.Core.Storage;
+
+const string IndexFilePath = "data/index.json";
 
 // Commands:
 //   dotnet run --project src/LocalRag.Eval -- smoke        Step 1: needs Ollama running.
@@ -10,6 +13,7 @@ using LocalRag.Core.Ollama;
 //   dotnet run --project src/LocalRag.Eval -- chunks [dir] Step 3: shows the chunks of each document. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- search "question" [topK]   Step 4: vector search. Needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- keyword "question" [topK]  Step 5: BM25 keyword search. No Ollama needed.
+//   dotnet run --project src/LocalRag.Eval -- index               Step 7: loads the saved index, or builds and saves it. Needs Ollama only when it must build.
 //   dotnet run --project src/LocalRag.Eval -- hybrid "question" [topK]   Step 6: vector, keyword and hybrid side by side. Needs Ollama running.
 // The quality measurements from Step 10 will be added to this program later.
 
@@ -50,6 +54,27 @@ if (args.Length > 0 && args[0] == "chunks")
         }
     }
     Console.WriteLine($"Total: {total} chunks.");
+    return;
+}
+
+if (args.Length > 0 && args[0] == "index")
+{
+    var indexOptions = new OllamaOptions();
+    using var indexHttp = indexOptions.CreateHttpClient();
+    var indexEmbedder = new OllamaEmbeddingModel(indexHttp, indexOptions);
+
+    try
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var opened = await OpenIndexAsync(indexEmbedder, indexOptions);
+        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {opened.Chunks.Count} chunks in {watch.Elapsed.TotalSeconds:F2} s ({opened.Reason}).");
+        Console.WriteLine($"File: {IndexFilePath}");
+    }
+    catch (OllamaException ex)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 
@@ -103,9 +128,10 @@ if (args.Length > 1 && args[0] == "hybrid")
 
     try
     {
-        var hybridChunks = DocumentLoader.LoadDirectory("documents").SelectMany(new Chunker().Chunk).ToList();
-        var vectorIndex = await VectorIndex.BuildAsync(hybridChunks, hybridEmbedder);
-        var keywordIndex = new Bm25Index(hybridChunks);
+        var opened = await OpenIndexAsync(hybridEmbedder, hybridOptions);
+        var vectorIndex = opened.Index;
+        var keywordIndex = new Bm25Index(opened.Chunks); // not saved: counting words takes milliseconds
+        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {opened.Chunks.Count} chunks ({opened.Reason}).");
         var searcher = new HybridSearcher(vectorIndex, keywordIndex);
 
         Console.WriteLine($"Question: {hybridQuestion}");
@@ -153,12 +179,10 @@ if (args.Length > 1 && args[0] == "search")
 
     try
     {
-        var chunker = new Chunker();
-        var allChunks = DocumentLoader.LoadDirectory("documents").SelectMany(chunker.Chunk).ToList();
-
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var index = await VectorIndex.BuildAsync(allChunks, searchEmbedder);
-        Console.WriteLine($"Embedded {index.Count} chunks in {watch.Elapsed.TotalSeconds:F1} s.");
+        var opened = await OpenIndexAsync(searchEmbedder, searchOptions);
+        var index = opened.Index;
+        Console.WriteLine($"Index {opened.Source.ToString().ToLowerInvariant()}: {index.Count} chunks in {watch.Elapsed.TotalSeconds:F1} s ({opened.Reason}).");
 
         watch.Restart();
         var hits = await index.SearchAsync(question, topK);
@@ -183,7 +207,7 @@ if (args.Length > 1 && args[0] == "search")
 
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | hybrid <question> [topK]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | index | hybrid <question> [topK]");
     return;
 }
 
@@ -214,4 +238,17 @@ catch (OllamaException ex)
 {
     Console.WriteLine($"Problem: {ex.Message}");
     Environment.ExitCode = 1;
+}
+
+// ---- helpers ----
+
+static async Task<OpenedIndex> OpenIndexAsync(OllamaEmbeddingModel embedder, OllamaOptions options)
+{
+    var chunkerOptions = new ChunkerOptions();
+    var builder = new IndexBuilder(
+        embedder,
+        IndexSettings.From(options, chunkerOptions),
+        new IndexStore(IndexFilePath),
+        new Chunker(chunkerOptions));
+    return await builder.OpenAsync("documents", Console.WriteLine);
 }

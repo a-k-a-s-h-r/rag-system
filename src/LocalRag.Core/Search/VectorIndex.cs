@@ -21,6 +21,28 @@ public sealed class VectorIndex
 
     public int Count => _chunks.Count;
 
+    /// <summary>The chunks, in the same order as <see cref="Vectors"/>.</summary>
+    public IReadOnlyList<Chunk> Chunks => _chunks;
+
+    /// <summary>The normalized vectors, one per chunk, in the same order as <see cref="Chunks"/>. Do not change them.</summary>
+    public IReadOnlyList<float[]> Vectors => _vectors;
+
+    /// <summary>
+    /// Builds an index from vectors that already exist, for example read from the saved index file.
+    /// Nothing is sent to the embedding model here. The embedder is only used later, to embed questions.
+    /// The vectors are normalized again, so a damaged or edited file cannot give wrong scores.
+    /// </summary>
+    public static VectorIndex FromVectors(IReadOnlyList<Chunk> chunks, IReadOnlyList<float[]> vectors, IEmbeddingModel embedder)
+    {
+        if (vectors.Count != chunks.Count)
+        {
+            throw new ArgumentException($"There are {chunks.Count} chunks but {vectors.Count} vectors.", nameof(vectors));
+        }
+        var normalized = vectors.Select(VectorMath.Normalize).ToArray();
+        CheckSameLength(normalized);
+        return new VectorIndex(embedder, chunks, normalized);
+    }
+
     /// <summary>
     /// Embeds every chunk and builds the index. Each chunk's SearchText gets the document prefix.
     /// The chunks are sent in batches, so one request never gets too big.
@@ -51,11 +73,16 @@ public sealed class VectorIndex
             }
         }
 
+        CheckSameLength(vectors);
+        return new VectorIndex(embedder, chunks, vectors);
+    }
+
+    private static void CheckSameLength(float[][] vectors)
+    {
         if (vectors.Length > 0 && vectors.Any(v => v.Length != vectors[0].Length))
         {
-            throw new InvalidOperationException("The embedding model returned vectors of different lengths.");
+            throw new InvalidOperationException("The vectors have different lengths.");
         }
-        return new VectorIndex(embedder, chunks, vectors);
     }
 
     /// <summary>Embeds the question (with the query prefix) and returns the closest chunks, best first.</summary>
