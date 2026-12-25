@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LocalRag</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #888; --good: #1a7f37; --bad: #cf222e; --accent: #0969da; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  h1 { margin: 0 0 .25rem; font-size: 1.5rem; }
+  h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
+  .sub { color: var(--muted); margin: 0 0 1rem; }
+  .pills { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: .1rem .7rem; font-size: .85rem; }
+  .pill.good { border-color: var(--good); color: var(--good); }
+  .pill.bad { border-color: var(--bad); color: var(--bad); }
+  textarea { width: 100%; min-height: 4.5rem; padding: .6rem; font: inherit; border: 1px solid var(--line); border-radius: .5rem; background: transparent; color: inherit; }
+  button { font: inherit; padding: .4rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .5rem; }
+  #answer { white-space: pre-wrap; border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; min-height: 3rem; }
+  .cite { font-weight: 600; border-radius: .25rem; padding: 0 .15rem; }
+  .cite.valid { color: var(--accent); cursor: pointer; }
+  .cite.invalid { color: var(--bad); text-decoration: line-through; }
+  #check { margin-top: .5rem; font-size: .9rem; }
+  .error { color: var(--bad); margin-top: .5rem; white-space: pre-wrap; }
+  .notice { color: var(--muted); font-size: .9rem; white-space: pre-wrap; }
+  ol#sources { list-style: none; padding: 0; margin: 0; }
+  ol#sources li { border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .75rem; margin-bottom: .5rem; }
+  ol#sources li.flash { outline: 2px solid var(--accent); }
+  .src-title { font-weight: 600; }
+  .badges { color: var(--muted); font-size: .85rem; }
+  details pre { white-space: pre-wrap; margin: .5rem 0 0; font: inherit; font-size: .9rem; }
+  details.admin { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>LocalRag</h1>
+<p class="sub">Ask a question about your documents. The answer uses only the documents and cites its sources.</p>
+<div class="pills" id="status"></div>
+
+<form id="ask-form">
+  <label for="question" class="sub">Your question (Ctrl+Enter to send)</label>
+  <textarea id="question" maxlength="1000" placeholder="For example: How many days can I work from another country?"></textarea>
+  <div class="row">
+    <button class="primary" id="ask-button" type="submit">Ask</button>
+    <button id="stop-button" type="button" hidden>Stop</button>
+    <span id="progress" class="notice"></span>
+  </div>
+</form>
+<div id="problem" class="error" hidden></div>
+
+<h2>Answer</h2>
+<div id="answer"></div>
+<div id="check"></div>
+
+<h2>Sources</h2>
+<p class="notice" id="sources-help">The five best chunks. "vector" and "keyword" are the rank each search gave the chunk. A dash means that search did not return it.</p>
+<ol id="sources"></ol>
+
+<details class="admin">
+  <summary>Documents</summary>
+  <p class="notice">Upload a .md, .txt or .docx file (up to 2 MB). A file with the same name replaces the old one. After uploading, press "Update index" so the file can be found.</p>
+  <div class="row">
+    <input type="file" id="file" accept=".md,.txt,.docx">
+    <button id="upload-button" type="button">Upload</button>
+    <button id="ingest-button" type="button">Update index</button>
+  </div>
+  <div id="admin-result" class="notice"></div>
+</details>
+
+<script>
+"use strict";
+// Everything that comes from the server or from a model is put on the page with textContent, never as HTML.
+
+const $ = (id) => document.getElementById(id);
+let controller = null;
+
+function pill(text, kind) {
+  const span = document.createElement("span");
+  span.className = "pill" + (kind ? " " + kind : "");
+  span.textContent = text;
+  return span;
+}
+
+async function readError(response) {
+  try {
+    const body = await response.json();
+    if (body && body.error) return body.error;
+  } catch { /* not JSON */ }
+  return "The server answered " + response.status + ".";
+}
+
+async function loadStatus() {
+  const box = $("status");
+  box.replaceChildren();
+  try {
+    const response = await fetch("/api/status");
+    if (!response.ok) throw new Error(await readError(response));
+    const s = await response.json();
+    box.append(
+      s.ready ? pill("Index ready: version " + s.indexVersion + ", " + s.chunks + " chunks, " + s.documents + " documents", "good")
+              : pill("Index not ready", "bad"),
+      s.ollama.ok ? pill("Ollama ready", "good") : pill("Ollama: " + s.ollama.message, "bad"),
+      pill("Chat: " + s.chatModel),
+      pill("Embeddings: " + s.embeddingModel));
+  } catch (e) {
+    box.append(pill("Cannot reach the server: " + e.message, "bad"));
+  }
+}
+
+function showProblem(message) {
+  const box = $("problem");
+  box.textContent = message || "";
+  box.hidden = !message;
+}
+
+function renderSources(sources) {
+  const list = $("sources");
+  list.replaceChildren();
+  for (const s of sources) {
+    const item = document.createElement("li");
+    item.id = "source-" + s.n;
+
+    const title = document.createElement("div");
+    title.className = "src-title";
+    title.textContent = "[" + s.n + "] " + s.document + (s.section ? "  >  " + s.section : "");
+
+    const badges = document.createElement("div");
+    badges.className = "badges";
+    badges.textContent = "hybrid #" + s.rank + "   vector " + (s.vectorRank ?? "-") + "   keyword " + (s.keywordRank ?? "-") + "   score " + s.score.toFixed(4);
+
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Show the text the model saw";
+    const text = document.createElement("pre");
+    text.textContent = s.text;
+    details.append(summary, text);
+
+    item.append(title, badges, details);
+    list.append(item);
+  }
+}
+
+// Writes the final answer, with every [n] wrapped so it can be coloured and clicked.
+function renderAnswer(text, citations) {
+  const target = $("answer");
+  target.replaceChildren();
+  const valid = new Set(citations.valid);
+  const invalid = new Set(citations.invalid);
+  let last = 0;
+  for (const match of text.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    target.append(document.createTextNode(text.slice(last, match.index)));
+    const numbers = match[1].split(",").map((n) => Number(n.trim()));
+    const span = document.createElement("span");
+    const bad = numbers.some((n) => invalid.has(n) || !valid.has(n));
+    span.className = "cite " + (bad ? "invalid" : "valid");
+    span.textContent = match[0];
+    if (!bad) {
+      span.title = "Go to source " + numbers[0];
+      span.addEventListener("click", () => {
+        const item = $("source-" + numbers[0]);
+        if (!item) return;
+        item.scrollIntoView({ behavior: "smooth", block: "center" });
+        item.classList.add("flash");
+        setTimeout(() => item.classList.remove("flash"), 1500);
+      });
+    }
+    target.append(span);
+    last = match.index + match[0].length;
+  }
+  target.append(document.createTextNode(text.slice(last)));
+}
+
+function renderCheck(citations) {
+  const messages = {
+    Cited: "Every citation points to a real source. This does not prove the source says what the answer says. Open the source and read it.",
+    Refused: "The model said it could not find the answer in the documents.",
+    InvalidCitations: "The answer cites a source number that does not exist: " + citations.invalid.join(", ") + ". Do not trust those citations.",
+    NoCitations: "The answer has no citations. Treat it with care.",
+  };
+  const kind = citations.status === "Cited" || citations.status === "Refused" ? "Citation check: " : "Warning. Citation check: ";
+  $("check").textContent = kind + (messages[citations.status] ?? citations.status);
+}
+
+// Reads Server-Sent Events from a fetch response. EventSource cannot be used because it cannot send a POST.
+async function* readEvents(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let type = "message";
+      const data = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) type = line.slice(6).trim();
+        else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+      }
+      if (data.length) yield { type, data: JSON.parse(data.join("\n")) };
+    }
+  }
+}
+
+async function ask(event) {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (!question) return;
+
+  showProblem("");
+  $("answer").textContent = "";
+  $("check").textContent = "";
+  $("sources").replaceChildren();
+  $("progress").textContent = "Searching...";
+  $("ask-button").disabled = true;
+  $("stop-button").hidden = false;
+  controller = new AbortController();
+
+  let streamed = "";
+  try {
+    const response = await fetch("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(await readError(response));
+
+    for await (const item of readEvents(response)) {
+      if (item.type === "sources") {
+        renderSources(item.data);
+        $("progress").textContent = "Writing the answer... (the first answer after a pause can take a while)";
+      } else if (item.type === "token") {
+        streamed += item.data;
+        $("answer").textContent = streamed;
+      } else if (item.type === "done") {
+        renderAnswer(item.data.text, item.data.citations);
+        renderCheck(item.data.citations);
+      } else if (item.type === "error") {
+        throw new Error(item.data.error);
+      }
+    }
+  } catch (e) {
+    if (e.name === "AbortError") {
+      $("check").textContent = "Stopped.";
+    } else {
+      showProblem(e.message);
+    }
+  } finally {
+    $("progress").textContent = "";
+    $("ask-button").disabled = false;
+    $("stop-button").hidden = true;
+    controller = null;
+  }
+}
+
+async function upload() {
+  const file = $("file").files[0];
+  const result = $("admin-result");
+  result.className = "notice";
+  if (!file) { result.textContent = "Choose a file first."; return; }
+  const form = new FormData();
+  form.append("file", file);
+  $("upload-button").disabled = true;
+  try {
+    const response = await fetch("/api/documents", { method: "POST", body: form });
+    if (!response.ok) throw new Error(await readError(response));
+    const body = await response.json();
+    result.textContent = (body.replaced ? "Replaced " : "Saved ") + body.name + " (" + body.bytes + " bytes). Now press 'Update index'.";
+  } catch (e) {
+    result.className = "error";
+    result.textContent = e.message;
+  } finally {
+    $("upload-button").disabled = false;
+  }
+}
+
+async function ingest() {
+  const result = $("admin-result");
+  result.className = "notice";
+  result.textContent = "Updating the index... (only new and changed documents are embedded)";
+  $("ingest-button").disabled = true;
+  try {
+    const response = await fetch("/api/ingest", { method: "POST" });
+    if (!response.ok) throw new Error(await readError(response));
+    const body = await response.json();
+    result.textContent = "Index " + body.source.toLowerCase() + ": " + body.chunks + " chunks, version " + body.indexVersion + " (" + body.reason + ").";
+    loadStatus();
+  } catch (e) {
+    result.className = "error";
+    result.textContent = e.message;
+  } finally {
+    $("ingest-button").disabled = false;
+  }
+}
+
+$("ask-form").addEventListener("submit", ask);
+$("question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("ask-form").requestSubmit();
+});
+$("stop-button").addEventListener("click", () => controller && controller.abort());
+$("upload-button").addEventListener("click", upload);
+$("ingest-button").addEventListener("click", ingest);
+loadStatus();
+</script>
+</body>
+</html>

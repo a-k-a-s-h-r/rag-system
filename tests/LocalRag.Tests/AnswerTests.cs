@@ -304,3 +304,126 @@ public class AnswerGeneratorTests
         await Assert.ThrowsAsync<ArgumentException>(() => new AnswerGenerator(new FakeChatModel("x")).AnswerAsync(" ", [Hit(1, "x")]));
     }
 }
+
+public class AnswerStreamingTests
+{
+    private static HybridHit Hit(int rank, string text) =>
+        new(new Chunk("doc.md", "Doc", ["Doc"], rank, text), 0.03, rank, rank, null);
+
+    private static async Task<List<AnswerEvent>> Collect(IAsyncEnumerable<AnswerEvent> events)
+    {
+        var list = new List<AnswerEvent>();
+        await foreach (var e in events)
+        {
+            list.Add(e);
+        }
+        return list;
+    }
+
+    [Fact]
+    public async Task Events_come_in_order_sources_then_tokens_then_done()
+    {
+        var chat = new FakeChatModel("Ten days [1].");
+
+        var events = await Collect(new AnswerGenerator(chat).StreamAsync("q", [Hit(1, "x")]));
+
+        Assert.IsType<SourcesEvent>(events[0]);
+        Assert.All(events[1..^1], e => Assert.IsType<TokenEvent>(e));
+        Assert.IsType<DoneEvent>(events[^1]);
+        Assert.True(events.Count > 3, "the reply should arrive in several pieces");
+    }
+
+    [Fact]
+    public async Task The_pieces_put_together_are_the_reply_and_Done_has_the_check()
+    {
+        var events = await Collect(new AnswerGenerator(new FakeChatModel("  Ten days [1].  ")).StreamAsync("q", [Hit(1, "x")]));
+
+        var pieces = string.Concat(events.OfType<TokenEvent>().Select(t => t.Text));
+        var done = events.OfType<DoneEvent>().Single();
+        Assert.Equal("  Ten days [1].  ", pieces);
+        Assert.Equal("Ten days [1].", done.Answer.Text);
+        Assert.Equal(CitationStatus.Cited, done.Answer.Citations.Status);
+    }
+
+    [Fact]
+    public async Task Sources_event_holds_the_hits_given()
+    {
+        var hits = new[] { Hit(1, "a"), Hit(2, "b") };
+
+        var events = await Collect(new AnswerGenerator(new FakeChatModel("x [1]")).StreamAsync("q", hits));
+
+        Assert.Same(hits, events.OfType<SourcesEvent>().Single().Sources);
+    }
+
+    [Fact]
+    public async Task A_wrong_citation_is_reported_in_Done_and_not_removed()
+    {
+        var events = await Collect(new AnswerGenerator(new FakeChatModel("Yes [9].")).StreamAsync("q", [Hit(1, "x")]));
+
+        var done = events.OfType<DoneEvent>().Single();
+        Assert.Equal("Yes [9].", done.Answer.Text);
+        Assert.Equal(CitationStatus.InvalidCitations, done.Answer.Citations.Status);
+    }
+
+    [Fact]
+    public async Task With_no_sources_the_model_is_not_called_and_the_fixed_sentence_is_sent()
+    {
+        var chat = new FakeChatModel("should never be used");
+
+        var events = await Collect(new AnswerGenerator(chat).StreamAsync("q", []));
+
+        Assert.Empty(chat.Calls);
+        Assert.Equal(3, events.Count);
+        Assert.Equal(PromptBuilder.NotFoundSentence, events.OfType<TokenEvent>().Single().Text);
+        Assert.Equal(CitationStatus.Refused, events.OfType<DoneEvent>().Single().Answer.Citations.Status);
+    }
+
+    [Fact]
+    public async Task If_the_model_fails_half_way_the_earlier_pieces_were_already_sent_and_the_error_comes_out()
+    {
+        var chat = new FakeChatModel("Ten days [1].") { FailAfterPieces = true };
+        var received = new List<AnswerEvent>();
+
+        var ex = await Assert.ThrowsAsync<LocalRag.Core.Ollama.OllamaException>(async () =>
+        {
+            await foreach (var e in new AnswerGenerator(chat).StreamAsync("q", [Hit(1, "x")]))
+            {
+                received.Add(e);
+            }
+        });
+
+        Assert.Equal("The model stopped.", ex.Message);
+        Assert.IsType<SourcesEvent>(received[0]);
+        Assert.Contains(received, e => e is TokenEvent);
+        Assert.DoesNotContain(received, e => e is DoneEvent);
+    }
+
+    [Fact]
+    public async Task A_cancelled_token_stops_the_stream()
+    {
+        using var cts = new CancellationTokenSource();
+        var generator = new AnswerGenerator(new FakeChatModel("a long reply that comes in many pieces [1]."));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var e in generator.StreamAsync("q", [Hit(1, "x")], cts.Token))
+            {
+                if (e is TokenEvent)
+                {
+                    cts.Cancel();
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public async Task A_blank_question_is_refused_when_the_stream_is_read()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        {
+            await foreach (var _ in new AnswerGenerator(new FakeChatModel("x")).StreamAsync(" ", [Hit(1, "x")]))
+            {
+            }
+        });
+    }
+}
