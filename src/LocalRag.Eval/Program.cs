@@ -1,4 +1,5 @@
 using LocalRag.Core;
+using LocalRag.Core.Answering;
 using LocalRag.Core.Chunking;
 using LocalRag.Core.Documents;
 using LocalRag.Core.Search;
@@ -15,6 +16,7 @@ const string IndexFilePath = "data/index.json";
 //   dotnet run --project src/LocalRag.Eval -- keyword "question" [topK]  Step 5: BM25 keyword search. No Ollama needed.
 //   dotnet run --project src/LocalRag.Eval -- index               Step 7: loads the saved index, updates only the changed documents, or builds it. Needs Ollama only when it must embed.
 //   dotnet run --project src/LocalRag.Eval -- hybrid "question" [topK]   Step 6: vector, keyword and hybrid side by side. Needs Ollama running.
+//   dotnet run --project src/LocalRag.Eval -- ask "question"            Step 8: hybrid search, then an answer with [1] [2] citations. Needs Ollama running.
 // The quality measurements from Step 10 will be added to this program later.
 
 if (args.Length > 0 && args[0] == "load")
@@ -170,6 +172,47 @@ if (args.Length > 1 && args[0] == "hybrid")
     return;
 }
 
+if (args.Length > 1 && args[0] == "ask")
+{
+    var askQuestion = args[1];
+    var askOptions = new OllamaOptions();
+    using var askHttp = askOptions.CreateHttpClient();
+    var askEmbedder = new OllamaEmbeddingModel(askHttp, askOptions);
+    var askChat = new OllamaChatModel(askHttp, askOptions);
+
+    try
+    {
+        var refreshed = await RefreshSnapshotAsync(askEmbedder, askOptions);
+        var snapshot = refreshed.Snapshot; // one snapshot for the whole question
+        Console.WriteLine($"Index {refreshed.Source.ToString().ToLowerInvariant()}: {snapshot.Chunks.Count} chunks ({refreshed.Reason}).");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var hits = await snapshot.SearchAsync(askQuestion);
+        Console.WriteLine($"Search took {watch.ElapsedMilliseconds} ms.");
+
+        watch.Restart();
+        var answer = await new AnswerGenerator(askChat).AnswerAsync(askQuestion, hits);
+        Console.WriteLine($"Question: {askQuestion}  (answer took {watch.Elapsed.TotalSeconds:F1} s)");
+        Console.WriteLine();
+        Console.WriteLine(answer.Text);
+        Console.WriteLine();
+        Console.WriteLine("Sources:");
+        for (var i = 0; i < answer.Sources.Count; i++)
+        {
+            var hit = answer.Sources[i];
+            Console.WriteLine($"  [{i + 1}] {hit.Chunk.DocumentPath}  |  {hit.Chunk.HeadingPath}  (v={hit.VectorRank?.ToString() ?? "-"} k={hit.KeywordRank?.ToString() ?? "-"})");
+        }
+        var check = answer.Citations;
+        Console.WriteLine($"Citation check: {check.Status}  valid=[{string.Join(", ", check.Valid)}]  invalid=[{string.Join(", ", check.Invalid)}]");
+    }
+    catch (OllamaException ex)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args.Length > 1 && args[0] == "search")
 {
     var question = args[1];
@@ -208,7 +251,7 @@ if (args.Length > 1 && args[0] == "search")
 
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | index | hybrid <question> [topK]");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | index | hybrid <question> [topK] | ask <question>");
     return;
 }
 
