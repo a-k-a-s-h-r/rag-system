@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Step 11: the same system built on Microsoft libraries, beside the hand-built one.
+    Package versions are written out on purpose, so a restore never picks another version.
+    DataIngestion has no stable release yet (preview only).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\LocalRag.Core\LocalRag.Core.csproj" />
+    <ProjectReference Include="..\LocalRag.Eval\LocalRag.Eval.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OllamaSharp" Version="5.5.7" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
+    <PackageReference Include="Microsoft.Extensions.DataIngestion" Version="11.1.0-preview.1.26607.12" />
+    <PackageReference Include="Microsoft.Extensions.DataIngestion.Markdig" Version="11.1.0-preview.1.26607.12" />
+    <PackageReference Include="Microsoft.Extensions.VectorData.Abstractions" Version="11.1.0" />
+    <PackageReference Include="CommunityToolkit.VectorData.InMemory" Version="1.0.2" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="1.0.1" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.Cl100kBase" Version="1.0.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

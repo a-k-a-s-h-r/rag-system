@@ -3,6 +3,7 @@
     <Project Path="src/LocalRag.Api/LocalRag.Api.csproj" />
     <Project Path="src/LocalRag.Core/LocalRag.Core.csproj" />
     <Project Path="src/LocalRag.Eval/LocalRag.Eval.csproj" />
+    <Project Path="src/LocalRag.Libs/LocalRag.Libs.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/LocalRag.Tests/LocalRag.Tests.csproj" />

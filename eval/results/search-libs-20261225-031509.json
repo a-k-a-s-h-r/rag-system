@@ -1,0 +1,257 @@
+{
+  "timestampUtc": "2026-12-25T08:15:09.174736Z",
+  "settings": {
+    "library": "Microsoft.Extensions.AI \u002B DataIngestion \u002B VectorData",
+    "embeddingModel": "nomic-embed-text",
+    "maxTokens": 300,
+    "overlapTokens": 40
+  },
+  "chunks": 44,
+  "documents": 6,
+  "answerableQuestions": 12,
+  "hybridK60MatchesTheApp": true,
+  "overall": {
+    "vector": {
+      "hitAt1": 0.9166666666666666,
+      "hitAt5": 1,
+      "mrr": 0.9583333333333334
+    },
+    "keyword": {
+      "hitAt1": 1,
+      "hitAt5": 1,
+      "mrr": 1
+    },
+    "hybrid k=20": {
+      "hitAt1": 1,
+      "hitAt5": 1,
+      "mrr": 1
+    },
+    "hybrid k=60 (app)": {
+      "hitAt1": 1,
+      "hitAt5": 1,
+      "mrr": 1
+    },
+    "hybrid k=100": {
+      "hitAt1": 1,
+      "hitAt5": 1,
+      "mrr": 1
+    }
+  },
+  "byType": {
+    "exact": {
+      "vector": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "keyword": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=20": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=60 (app)": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=100": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      }
+    },
+    "paraphrase": {
+      "vector": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "keyword": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=20": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=60 (app)": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=100": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      }
+    },
+    "identifier": {
+      "vector": {
+        "hitAt1": 0.6666666666666666,
+        "hitAt5": 1,
+        "mrr": 0.8333333333333334
+      },
+      "keyword": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=20": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=60 (app)": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      },
+      "hybrid k=100": {
+        "hitAt1": 1,
+        "hitAt5": 1,
+        "mrr": 1
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "type": "exact",
+      "question": "What is the home office allowance?",
+      "rightChunks": 2,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q02",
+      "type": "exact",
+      "question": "How many requests per minute may each API key send?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q03",
+      "type": "exact",
+      "question": "How long do I have to submit a receipt in the Expense Portal?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q04",
+      "type": "exact",
+      "question": "Where is customer data stored?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q05",
+      "type": "paraphrase",
+      "question": "My manager is sending me to Paris. What is the most the company pays for a hotel for one night?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q06",
+      "type": "paraphrase",
+      "question": "When I quit, what happens to my company laptop and who pays to send it back?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q07",
+      "type": "paraphrase",
+      "question": "How quickly must the on-call person react when the whole service is down for customers?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q08",
+      "type": "paraphrase",
+      "question": "Can I try the paid plans for free, and do I need to enter my card first?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q09",
+      "type": "paraphrase",
+      "question": "What should I do if I lose my work phone or click a link that looks dangerous?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q10",
+      "type": "identifier",
+      "question": "What does ERR-4291 mean?",
+      "rightChunks": 1,
+      "vector": 2,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q11",
+      "type": "identifier",
+      "question": "The API returns ERR-5031 and requests wait a long time. What should I do?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    },
+    {
+      "id": "q12",
+      "type": "identifier",
+      "question": "Which header carries the signature of a webhook request?",
+      "rightChunks": 1,
+      "vector": 1,
+      "keyword": 1,
+      "hybrid20": 1,
+      "hybrid60": 1,
+      "hybrid100": 1
+    }
+  ]
+}

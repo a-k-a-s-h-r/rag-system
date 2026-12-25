@@ -19,7 +19,7 @@ public sealed record SearchRow(
 
 public sealed record SearchRun(
     DateTime TimestampUtc,
-    IndexSettings Settings,
+    object Settings,
     int Chunks,
     int Documents,
     int AnswerableQuestions,
@@ -57,7 +57,7 @@ public static class Evaluator
     // ------------------------------------------------------------------ search
 
     public static async Task RunSearchAsync(
-        IndexSnapshot snapshot, IReadOnlyList<EvalQuestion> questions, IndexSettings settings, string resultsDirectory)
+        ISearchTarget snapshot, IReadOnlyList<EvalQuestion> questions, object settings, string resultsDirectory, string label = "")
     {
         var answerable = questions.Where(q => q.Answerable).ToList();
         var rows = new List<SearchRow>();
@@ -66,14 +66,14 @@ public static class Evaluator
         foreach (var q in answerable)
         {
             bool IsRight(Chunk c) => EvidenceMatcher.Matches(c, q.Evidence!);
-            var vectorHits = await snapshot.Vector.SearchAsync(q.Question, Candidates);
-            var keywordHits = snapshot.Keyword.Search(q.Question, Candidates);
+            var vectorHits = await snapshot.VectorSearchAsync(q.Question, Candidates);
+            var keywordHits = snapshot.KeywordSearch(q.Question, Candidates);
 
             int? RankIn(IReadOnlyList<Chunk> list) => RankMetrics.RankOf(list, IsRight);
             var fused = Ks.ToDictionary(k => k, k => RankFusion.Fuse(vectorHits, keywordHits, Candidates, k));
 
             // The numbers must describe the real app, so check that its own searcher gives the same order as k = 60 here.
-            var app = await snapshot.Searcher.SearchAsync(q.Question, topK: Candidates, candidatesPerMethod: Candidates, k: RankFusion.DefaultK);
+            var app = await snapshot.HybridSearchAsync(q.Question, Candidates, Candidates, RankFusion.DefaultK);
             appMatches &= app.Select(h => h.Chunk.Id).SequenceEqual(fused[60].Select(h => h.Chunk.Id));
 
             rows.Add(new SearchRow(
@@ -157,17 +157,17 @@ public static class Evaluator
         var run = new SearchRun(
             DateTime.UtcNow, settings, snapshot.Chunks.Count, snapshot.Chunks.Select(c => c.DocumentPath).Distinct().Count(),
             answerable.Count, appMatches, overall, byType, rows);
-        Console.WriteLine($"Saved {Save(resultsDirectory, "search", run)}");
+        Console.WriteLine($"Saved {Save(resultsDirectory, Kind("search", label), run)}");
     }
 
     // ----------------------------------------------------------------- answers
 
     public static async Task RunAnswersAsync(
-        IndexSnapshot snapshot, IReadOnlyList<EvalQuestion> questions, AnswerGenerator generator,
-        OllamaOptions options, string resultsDirectory)
+        ISearchTarget snapshot, Func<string, Task<IReadOnlyList<HybridHit>>> search, IReadOnlyList<EvalQuestion> questions, AnswerGenerator generator,
+        OllamaOptions options, string resultsDirectory, string label = "")
     {
         var rows = new List<AnswerRow>();
-        var file = ResultPath(resultsDirectory, "answers");
+        var file = ResultPath(resultsDirectory, Kind("answers", label));
         Console.WriteLine();
         Console.WriteLine($"Answering {questions.Count} questions one at a time with {options.ChatModel} (num_ctx {options.NumCtx}). The first one can be slow while the model loads.");
 
@@ -177,7 +177,7 @@ public static class Evaluator
             AnswerRow row;
             try
             {
-                var hits = await snapshot.SearchAsync(q.Question);
+                var hits = await search(q.Question);
                 var answer = await generator.AnswerAsync(q.Question, hits);
                 var rightInTop5 = q.Answerable ? hits.Any(h => EvidenceMatcher.Matches(h.Chunk, q.Evidence!)) : (bool?)null;
                 bool? contains = q.AnswerContains is { Count: > 0 } ? AnswerChecks.ContainsAll(answer.Text, q.AnswerContains) : null;
@@ -254,6 +254,8 @@ public static class Evaluator
     }
 
     // ----------------------------------------------------------------- helpers
+
+    private static string Kind(string kind, string label) => label.Length == 0 ? kind : $"{kind}-{label}";
 
     private static string Fmt(int? rank) => rank?.ToString() ?? "-";
 

@@ -223,11 +223,11 @@ if (args.Length > 0 && (args[0] == "evaluate-search" || args[0] == "evaluate-ans
                 questions = allQuestions.Where(q => wanted.Contains(q.Id)).ToList();
             }
             var generator = new AnswerGenerator(new OllamaChatModel(evalHttp, evalOptions));
-            await Evaluator.RunAnswersAsync(snapshot, questions, generator, evalOptions, "eval/results");
+            await Evaluator.RunAnswersAsync(new SnapshotTarget(snapshot), q => snapshot.SearchAsync(q), questions, generator, evalOptions, "eval/results");
         }
         else
         {
-            await Evaluator.RunSearchAsync(snapshot, allQuestions, settings, "eval/results");
+            await Evaluator.RunSearchAsync(new SnapshotTarget(snapshot), allQuestions, settings, "eval/results");
         }
     }
     catch (OllamaException ex)
