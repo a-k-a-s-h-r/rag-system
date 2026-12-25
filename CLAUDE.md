@@ -6,18 +6,6 @@ A RAG (Retrieval-Augmented Generation) system in C# and .NET 10. The user asks a
 
 It is a portfolio project for GitHub and job interviews. I am a .NET full stack developer, new to RAG, and I want to understand every part.
 
-## How to work with me
-
-- Build one step at a time, in the order below. Do not start the next step until I say so.
-- Before each step, explain in plain, easy English what we are building and why, with a real-world example.
-- Keep each step small enough to read in one sitting.
-- After each step, run the build and tests, show me how to try it myself, then ask me 2 or 3 interview-style questions about it.
-- Before each step, show me 2 or 3 current options for that step with trade-offs, recommend one, and let me choose. Wait for my choice before writing code. Check the options against what is current (for example package versions), not only what you remember.
-- After I choose, record the choice in the "Decisions already made" table before building. If it changes an earlier choice, update that row and say so.
-- When there is a real design choice inside a step, tell me the options and trade-offs before writing code.
-- Spell out every abbreviation in brackets the first time, for example BM25 (Best Matching 25).
-- Do not use em dashes in any text, comments or documentation.
-- Tell me when something is untested or when I am wrong.
 
 ## Decisions already made
 
