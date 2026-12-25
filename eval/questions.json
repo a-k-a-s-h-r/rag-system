@@ -1,0 +1,108 @@
+{
+  "questions": [
+    {
+      "id": "q01",
+      "type": "exact",
+      "question": "What is the home office allowance?",
+      "evidence": "one-time home office allowance of 400 euros",
+      "answerContains": ["400"]
+    },
+    {
+      "id": "q02",
+      "type": "exact",
+      "question": "How many requests per minute may each API key send?",
+      "evidence": "100 requests per minute",
+      "answerContains": ["100"]
+    },
+    {
+      "id": "q03",
+      "type": "exact",
+      "question": "How long do I have to submit a receipt in the Expense Portal?",
+      "evidence": "within 30 days of the purchase",
+      "answerContains": ["30"]
+    },
+    {
+      "id": "q04",
+      "type": "exact",
+      "question": "Where is customer data stored?",
+      "evidence": "data centers in Frankfurt, Germany",
+      "answerContains": ["Frankfurt"]
+    },
+    {
+      "id": "q05",
+      "type": "paraphrase",
+      "question": "My manager is sending me to Paris. What is the most the company pays for a hotel for one night?",
+      "evidence": "150 euros per night",
+      "answerContains": ["150"]
+    },
+    {
+      "id": "q06",
+      "type": "paraphrase",
+      "question": "When I quit, what happens to my company laptop and who pays to send it back?",
+      "evidence": "send it back within 14 days, and the company pays for the shipping",
+      "answerContains": ["14"]
+    },
+    {
+      "id": "q07",
+      "type": "paraphrase",
+      "question": "How quickly must the on-call person react when the whole service is down for customers?",
+      "evidence": "Respond within 5 minutes",
+      "answerContains": ["5"]
+    },
+    {
+      "id": "q08",
+      "type": "paraphrase",
+      "question": "Can I try the paid plans for free, and do I need to enter my card first?",
+      "evidence": "14-day free trial, and no credit card is needed",
+      "answerContains": ["14"]
+    },
+    {
+      "id": "q09",
+      "type": "paraphrase",
+      "question": "What should I do if I lose my work phone or click a link that looks dangerous?",
+      "evidence": "report it to security@lumora.example within 1 hour",
+      "answerContains": ["1 hour"]
+    },
+    {
+      "id": "q10",
+      "type": "identifier",
+      "question": "What does ERR-4291 mean?",
+      "evidence": "ERR-4291 | Rate limit exceeded",
+      "answerContains": ["rate limit"]
+    },
+    {
+      "id": "q11",
+      "type": "identifier",
+      "question": "The API returns ERR-5031 and requests wait a long time. What should I do?",
+      "evidence": "restart the API pods one at a time",
+      "answerContains": ["restart"]
+    },
+    {
+      "id": "q12",
+      "type": "identifier",
+      "question": "Which header carries the signature of a webhook request?",
+      "evidence": "X-Orbit-Signature",
+      "answerContains": ["X-Orbit-Signature"]
+    },
+    {
+      "id": "q13",
+      "type": "unanswerable",
+      "question": "What is the best pizza recipe?"
+    },
+    {
+      "id": "q14",
+      "type": "unanswerable",
+      "question": "How many vacation days do employees get each year?"
+    },
+    {
+      "id": "q15",
+      "type": "unanswerable",
+      "question": "Who is the CEO of Lumora Labs?"
+    },
+    {
+      "id": "q16",
+      "type": "unanswerable",
+      "question": "Does Lumora Planner connect to Slack?"
+    }
+  ]
+}

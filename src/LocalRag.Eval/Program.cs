@@ -2,9 +2,11 @@ using LocalRag.Core;
 using LocalRag.Core.Answering;
 using LocalRag.Core.Chunking;
 using LocalRag.Core.Documents;
+using LocalRag.Core.Evaluation;
 using LocalRag.Core.Search;
 using LocalRag.Core.Ollama;
 using LocalRag.Core.Storage;
+using LocalRag.Eval;
 
 const string IndexFilePath = "data/index.json";
 
@@ -17,7 +19,8 @@ const string IndexFilePath = "data/index.json";
 //   dotnet run --project src/LocalRag.Eval -- index               Step 7: loads the saved index, updates only the changed documents, or builds it. Needs Ollama only when it must embed.
 //   dotnet run --project src/LocalRag.Eval -- hybrid "question" [topK]   Step 6: vector, keyword and hybrid side by side. Needs Ollama running.
 //   dotnet run --project src/LocalRag.Eval -- ask "question"            Step 8: hybrid search, then an answer with [1] [2] citations. Needs Ollama running.
-// The quality measurements from Step 10 will be added to this program later.
+//   dotnet run --project src/LocalRag.Eval -- evaluate-search [--questions eval/questions.json]   Step 10: scores vector, keyword and hybrid search. Needs Ollama only to embed the questions. No chat model.
+//   dotnet run --project src/LocalRag.Eval -- evaluate-answers [--only q01,q02] [--num-ctx 4096]   Step 10: runs the whole pipeline question by question. Heavy: it uses the chat model.
 
 if (args.Length > 0 && args[0] == "load")
 {
@@ -172,6 +175,74 @@ if (args.Length > 1 && args[0] == "hybrid")
     return;
 }
 
+if (args.Length > 0 && (args[0] == "evaluate-search" || args[0] == "evaluate-answers"))
+{
+    var answersMode = args[0] == "evaluate-answers";
+    var evalOptions = new OllamaOptions();
+    if (Option(args, "--num-ctx") is { } numCtx)
+    {
+        evalOptions.NumCtx = int.Parse(numCtx);
+    }
+    using var evalHttp = evalOptions.CreateHttpClient();
+    var evalEmbedder = new OllamaEmbeddingModel(evalHttp, evalOptions);
+
+    try
+    {
+        var allQuestions = QuestionFile.Load(Option(args, "--questions") ?? "eval/questions.json");
+        var refreshed = await RefreshSnapshotAsync(evalEmbedder, evalOptions);
+        var snapshot = refreshed.Snapshot;
+        Console.WriteLine($"Index {refreshed.Source.ToString().ToLowerInvariant()}: {snapshot.Chunks.Count} chunks ({refreshed.Reason}).");
+
+        var problems = QuestionFile.Validate(allQuestions, snapshot.Chunks);
+        if (problems.Count > 0)
+        {
+            Console.WriteLine("The question file has problems, so nothing was measured:");
+            foreach (var problem in problems)
+            {
+                Console.WriteLine($"  - {problem}");
+            }
+            Environment.ExitCode = 1;
+            return;
+        }
+        Console.WriteLine($"Question file is sound: {allQuestions.Count} questions, every evidence text is in a chunk.");
+
+        var settings = IndexSettings.From(evalOptions, new ChunkerOptions());
+        if (answersMode)
+        {
+            var questions = allQuestions;
+            if (Option(args, "--only") is { } only)
+            {
+                var wanted = only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var unknown = wanted.Except(allQuestions.Select(q => q.Id)).ToList();
+                if (unknown.Count > 0)
+                {
+                    Console.WriteLine($"Unknown question id(s): {string.Join(", ", unknown)}");
+                    Environment.ExitCode = 1;
+                    return;
+                }
+                questions = allQuestions.Where(q => wanted.Contains(q.Id)).ToList();
+            }
+            var generator = new AnswerGenerator(new OllamaChatModel(evalHttp, evalOptions));
+            await Evaluator.RunAnswersAsync(snapshot, questions, generator, evalOptions, "eval/results");
+        }
+        else
+        {
+            await Evaluator.RunSearchAsync(snapshot, allQuestions, settings, "eval/results");
+        }
+    }
+    catch (OllamaException ex)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    catch (Exception ex) when (ex is FileNotFoundException or InvalidDataException or FormatException)
+    {
+        Console.WriteLine($"Problem: {ex.Message}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args.Length > 1 && args[0] == "ask")
 {
     var askQuestion = args[1];
@@ -251,7 +322,7 @@ if (args.Length > 1 && args[0] == "search")
 
 if (args.Length == 0 || args[0] != "smoke")
 {
-    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | index | hybrid <question> [topK] | ask <question>");
+    Console.WriteLine("Usage: dotnet run --project src/LocalRag.Eval -- smoke | load [dir] | chunks [dir] | search <question> [topK] | keyword <question> [topK] | index | hybrid <question> [topK] | ask <question> | evaluate-search | evaluate-answers");
     return;
 }
 
@@ -295,4 +366,10 @@ static async Task<RefreshResult> RefreshSnapshotAsync(OllamaEmbeddingModel embed
         new IndexStore(IndexFilePath),
         new Chunker(chunkerOptions));
     return await new SnapshotHolder(builder, "documents").RefreshAsync(Console.WriteLine);
+}
+
+static string? Option(string[] arguments, string name)
+{
+    var position = Array.IndexOf(arguments, name);
+    return position >= 0 && position + 1 < arguments.Length ? arguments[position + 1] : null;
 }
